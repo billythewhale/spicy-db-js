@@ -136,7 +136,7 @@ test("validation reports structural errors and allows external refs as warnings"
         ],
         permissions: [
           { kind: "permission", name: "supporter", expr: { kind: "ref", name: "ghost" } },
-          { kind: "permission", name: "see", expr: { kind: "arrow", left: "supporter", right: "captain" } },
+          { kind: "permission", name: "see", expr: { kind: "arrow", left: "captain", right: "supporter" } },
         ],
       },
     ],
@@ -151,8 +151,7 @@ test("validation reports structural errors and allows external refs as warnings"
       ["error", "TypeRef cannot be both wildcard and subrelation"],
       ["warning", "External object type poet"],
       ["error", "Unknown reference ghost"],
-      ["error", "Arrow left side supporter is a permission, not a relation"],
-      ["warning", "Arrow right side captain is a relation; prefer a permission"],
+      ["warning", "Arrow right side supporter is a relation; prefer a permission"],
     ],
   );
 });

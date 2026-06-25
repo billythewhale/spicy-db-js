@@ -82,11 +82,13 @@ export const validate = (schema: Schema, opts: ValidateOptions = {}): Diagnostic
   ...lint(schema),
 ];
 
-export const lint = (schema: Schema): Diagnostic[] =>
-  schema.definitions.flatMap((definition, definitionIndex) => [
-    ...warnArrowRhsRelations(definition, definitionIndex),
+export const lint = (schema: Schema): Diagnostic[] => {
+  const definitions = new Map(schema.definitions.map((definition) => [definitionId(definition), definition]));
+  return schema.definitions.flatMap((definition, definitionIndex) => [
+    ...warnArrowRhsRelations(definition, definitionIndex, definitions),
     ...warnUnusedRelations(definition, definitionIndex),
   ]);
+};
 
 export const defineSchema = (build: (schema: SchemaBuilder) => void): Schema => {
   const builder = new SchemaBuilder();
@@ -280,6 +282,12 @@ const validateName = (name: string, path: string): Diagnostic[] => {
   return diagnostics;
 };
 
+const validateObjectType = (objectType: string, path: string): Diagnostic[] => {
+  const parts = objectType.split("/");
+  if (parts.length > 2) return [error(`${objectType} is not a valid SpiceDB object type`, path)];
+  return parts.flatMap((part, index) => validateName(part, parts.length === 1 ? path : `${path}.${index === 0 ? "prefix" : "name"}`));
+};
+
 const validateDuplicates = (schema: Schema): Diagnostic[] => [
   ...duplicates(schema.definitions.map(definitionId), "definitions", "Duplicate definition"),
   ...schema.definitions.flatMap((definition, definitionIndex) =>
@@ -297,11 +305,11 @@ const validateRelations = (schema: Schema): Diagnostic[] =>
       const base = `definitions[${definitionIndex}].relations[${relationIndex}]`;
       return [
         ...(relation.allowedTypes.length === 0 ? [error(`${relation.name} must allow at least one type`, `${base}.allowedTypes`)] : []),
-        ...relation.allowedTypes.flatMap((ref, refIndex) =>
-          ref.wildcard && ref.subrelation
-            ? [error("TypeRef cannot be both wildcard and subrelation", `${base}.allowedTypes[${refIndex}]`)]
-            : [],
-        ),
+        ...relation.allowedTypes.flatMap((ref, refIndex) => [
+          ...validateObjectType(ref.objectType, `${base}.allowedTypes[${refIndex}].objectType`),
+          ...(ref.subrelation ? validateName(ref.subrelation, `${base}.allowedTypes[${refIndex}].subrelation`) : []),
+          ...(ref.wildcard && ref.subrelation ? [error("TypeRef cannot be both wildcard and subrelation", `${base}.allowedTypes[${refIndex}]`)] : []),
+        ]),
       ];
     }),
   );
@@ -354,14 +362,22 @@ const validateExpr = (expr: Expr, relations: Set<string>, permissions: Set<strin
   return [...validateExpr(expr.left, relations, permissions, `${path}.left`), ...validateExpr(expr.right, relations, permissions, `${path}.right`)];
 };
 
-const warnArrowRhsRelations = (definition: Definition, definitionIndex: number): Diagnostic[] => {
-  const relations = new Set(definition.relations.map((relation) => relation.name));
+const warnArrowRhsRelations = (
+  definition: Definition,
+  definitionIndex: number,
+  definitions: Map<string, Definition>,
+): Diagnostic[] => {
+  const relationTargets = new Map(definition.relations.map((relation) => [relation.name, relation.allowedTypes]));
   return definition.permissions.flatMap((permission, permissionIndex) =>
-    arrows(permission.expr).flatMap((arrow) =>
-      relations.has(arrow.right)
+    arrows(permission.expr).flatMap((arrow) => {
+      const rhsLooksLikeRelation = relationTargets
+        .get(arrow.left)
+        ?.some((ref) => definitions.get(ref.objectType)?.relations.some((relation) => relation.name === arrow.right));
+
+      return rhsLooksLikeRelation
         ? [warning(`Arrow right side ${arrow.right} is a relation; prefer a permission`, `definitions[${definitionIndex}].permissions[${permissionIndex}].expr`)]
-        : [],
-    ),
+        : [];
+    }),
   );
 };
 
