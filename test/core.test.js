@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { defineSchema, serialize, validate } = require("../dist");
+const { defineSchema, def, refs, relation, schema: makeSchema, serialize, validate } = require("../dist");
 
 test("serializes definitions, relations, permissions, arrows, nil, docs", () => {
   const schema = {
@@ -121,6 +121,82 @@ definition club {
 }
 `,
   );
+});
+
+test("object schema emits AST and typed-helper intent objects", () => {
+  const userOrRoleAssignee = refs((t) => [t.user, t.role.assignee]);
+  const authz = makeSchema({
+    user: def(),
+    role: def({
+      relations: ({ t }) => ({ assignee: relation(t.user) }),
+    }),
+    credential: def({
+      relations: ({ t }) => ({
+        provider_binding: relation(t.shop_provider),
+        shared: relation(t.user.all()),
+        owner: relation(t.user),
+      }),
+      permissions: ({ r }) => ({
+        view_data: r.shared.or(r.owner.and(r.provider_binding.view)),
+      }),
+    }),
+    shop_provider: def({
+      relations: ({ t }) => ({ view_grantee: relation(...userOrRoleAssignee(t)) }),
+      permissions: ({ r }) => ({ view: r.view_grantee }),
+    }),
+  });
+
+  assert.equal(
+    serialize(authz),
+    `definition user {}
+
+definition role {
+\trelation assignee: user
+}
+
+definition credential {
+\trelation provider_binding: shop_provider
+\trelation shared: user:*
+\trelation owner: user
+\tpermission view_data = shared + (owner & provider_binding->view)
+}
+
+definition shop_provider {
+\trelation view_grantee: user | role#assignee
+\tpermission view = view_grantee
+}
+`,
+  );
+
+  const h = authz.helpers();
+  const user = h.user("shankly");
+  const role = h.role("manager");
+  const credential = h.credential("poem-api-key");
+
+  assert.deepEqual(credential.owner.add(user), {
+    op: "relationship.add",
+    resource: { type: "credential", id: "poem-api-key" },
+    relation: "owner",
+    subject: { type: "user", id: "shankly" },
+  });
+  assert.deepEqual(h.shop_provider("stripe").view_grantee.add(role.assignee), {
+    op: "relationship.add",
+    resource: { type: "shop_provider", id: "stripe" },
+    relation: "view_grantee",
+    subject: { type: "role", id: "manager", relation: "assignee" },
+  });
+  assert.deepEqual(credential.shared.add(h.user.all()), {
+    op: "relationship.add",
+    resource: { type: "credential", id: "poem-api-key" },
+    relation: "shared",
+    subject: { type: "user", wildcard: true },
+  });
+  assert.deepEqual(credential.view_data.ask(user), {
+    op: "permission.check",
+    resource: { type: "credential", id: "poem-api-key" },
+    permission: "view_data",
+    subject: { type: "user", id: "shankly" },
+  });
 });
 
 test("validation reports structural errors and allows external refs as warnings", () => {

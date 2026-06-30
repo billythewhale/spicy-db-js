@@ -1,20 +1,50 @@
 # spicedb-schema-js
 
-Zero-runtime-dependency TypeScript helpers for building and serializing SpiceDB schemas.
+Zero-runtime-dependency TypeScript helpers for building, serializing, and using SpiceDB schemas.
 
 ```ts
-import { defineSchema, serialize, validate } from "spicedb-schema-js";
+import { def, refs, relation, schema, serialize, validate } from "spicedb-schema-js";
 
-const schema = defineSchema((s) => {
-  s.definition("user");
-  s.definition("document", (d) => {
-    d.relation("viewer", (t) => t.type("user"));
-    d.permission("view", (e) => e.rel("viewer"));
-  });
+const userOrRoleAssignee = refs((t) => [t.user, t.role.assignee] as const);
+
+const authz = schema({
+  user: def(),
+
+  role: def({
+    relations: ({ t }) => ({
+      assignee: relation(t.user),
+    }),
+  }),
+
+  credential: def({
+    relations: ({ t }) => ({
+      shared: relation(t.user.all()),
+      owner: relation(t.user),
+    }),
+    permissions: ({ r }) => ({
+      view_data: r.shared.or(r.owner),
+    }),
+  }),
+
+  shop_provider: def({
+    relations: ({ t }) => ({
+      view_grantee: relation(...userOrRoleAssignee(t)),
+    }),
+  }),
 });
 
-const diagnostics = validate(schema);
-const zed = serialize(schema);
+const zed = serialize(authz);
+const diagnostics = validate(authz);
+
+const h = authz.helpers();
+const user = h.user("user_123");
+const role = h.role("role_admin");
+const credential = h.credential("cred_456");
+
+credential.owner.add(user);
+credential.shared.add(h.user.all());
+h.shop_provider("stripe").view_grantee.add(role.assignee);
+credential.view_data.ask(user);
 ```
 
-MVP supports definitions, namespaced definitions, relations, wildcard/subrelation type refs, permissions, arrows, `nil`, deterministic serialization, validation, lint diagnostics, and the fluent builder. Caveats are intentionally not in this cut.
+The helper calls return plain intent objects; your app binds those to Authzed/SpiceDB I/O.

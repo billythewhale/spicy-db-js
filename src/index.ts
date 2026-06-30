@@ -55,6 +55,151 @@ export interface Diagnostic {
   path: string;
 }
 
+export interface TypeRefToken<Type extends string = string, Subrelation extends string | undefined = undefined, Wildcard extends boolean = false> {
+  readonly __spicedbTypeRef: TypeRef;
+  readonly __type?: Type;
+  readonly __subrelation?: Subrelation;
+  readonly __wildcard?: Wildcard;
+}
+
+export interface ExprToken {
+  readonly __spicedbExpr: Expr;
+  or(...items: ExprLike[]): ExprToken;
+  and(...items: ExprLike[]): ExprToken;
+  sub(item: ExprLike): ExprToken;
+}
+
+export type ExprLike = ExprToken | Expr | string;
+
+export interface RelationSpec<Refs extends readonly TypeRefToken<any, any, any>[] = readonly TypeRefToken<any, any, any>[]> {
+  readonly __spicedbRelation: true;
+  readonly refs: Refs;
+}
+
+export type SchemaSpec = Record<string, unknown>;
+
+export interface DefinitionConfig<S extends SchemaSpec = any> {
+  relations?: (ctx: { t: TypeRegistry<S> }) => Record<string, RelationSpec>;
+  permissions?: (ctx: { t: TypeRegistry<S>; r: ExprRegistry; p: ExprRegistry }) => Record<string, ExprLike>;
+  doc?: string;
+}
+
+export type DefSpec<Config extends DefinitionConfig<any> = DefinitionConfig<any>> = Config & { readonly __spicedbDef: true };
+export type DefinitionInput<S extends SchemaSpec = any> = DefinitionConfig<S> | DefSpec;
+
+type AnyTypeRef = TypeRefToken<string, undefined, false> &
+  { all(): TypeRefToken<string, undefined, true> } &
+  Record<string, TypeRefToken<string, string, false>>;
+
+type IsAny<T> = 0 extends 1 & T ? true : false;
+
+export type TypeRegistry<S extends SchemaSpec> = IsAny<S> extends true
+  ? Record<string, AnyTypeRef>
+  : {
+      [K in keyof S & string]: TypeRefToken<K> &
+        { all(): TypeRefToken<K, undefined, true> } &
+        { [R in RelationNames<S[K]> & string]: TypeRefToken<K, R> };
+    };
+
+export type ExprRegistry = Record<string, ExprToken>;
+
+export type BuiltSchema<S extends SchemaSpec> = Schema & {
+  helpers(): SchemaHelpers<S>;
+};
+
+export type SchemaHelpers<S extends SchemaSpec> = {
+  [K in keyof S & string]: ObjectFactory<S, K>;
+};
+
+export type ObjectFactory<S extends SchemaSpec, Type extends keyof S & string> = {
+  (id: string): ObjectHandle<S, Type>;
+  new: (id: string) => ObjectIntent<Type>;
+  all(): WildcardSubject<Type>;
+};
+
+export type ObjectHandle<S extends SchemaSpec, Type extends keyof S & string> = SubjectObject<Type> &
+  RelationHandles<S, Type> &
+  PermissionHandles<S, Type>;
+
+export type RelationHandles<S extends SchemaSpec, Type extends keyof S & string> = {
+  [R in RelationNames<S[Type]> & string]: RelationHandle<Type, R, AllowedSubjects<RelationMap<S[Type]>[R]>>;
+};
+
+export type PermissionHandles<S extends SchemaSpec, Type extends keyof S & string> = {
+  [P in PermissionNames<S[Type]> & string]: PermissionHandle<Type, P>;
+};
+
+export interface SubjectObject<Type extends string = string> {
+  readonly __spicedbSubject: Subject;
+  readonly type: Type;
+  readonly id: string;
+}
+
+export interface SubjectSet<Type extends string = string, Relation extends string = string> {
+  readonly __spicedbSubject: Subject;
+  readonly type: Type;
+  readonly id: string;
+  readonly relation: Relation;
+}
+
+export interface WildcardSubject<Type extends string = string> {
+  readonly __spicedbSubject: Subject;
+  readonly type: Type;
+  readonly wildcard: true;
+}
+
+export interface RelationHandle<ResourceType extends string, Relation extends string, AllowedSubject> extends SubjectSet<ResourceType, Relation> {
+  add(subject: AllowedSubject): RelationshipIntent<ResourceType, Relation>;
+  new: (subject: AllowedSubject) => RelationshipIntent<ResourceType, Relation>;
+}
+
+export interface PermissionHandle<ResourceType extends string, Permission extends string> {
+  ask(subject: SubjectLike): PermissionIntent<ResourceType, Permission>;
+  askPermission(subject: SubjectLike): PermissionIntent<ResourceType, Permission>;
+}
+
+export interface Subject {
+  type: string;
+  id?: string;
+  relation?: string;
+  wildcard?: boolean;
+}
+
+export type SubjectLike = { readonly __spicedbSubject: Subject };
+
+export interface ObjectIntent<Type extends string = string> {
+  op: "object.new";
+  object: { type: Type; id: string };
+}
+
+export interface RelationshipIntent<ResourceType extends string = string, Relation extends string = string> {
+  op: "relationship.add";
+  resource: { type: ResourceType; id: string };
+  relation: Relation;
+  subject: Subject;
+}
+
+export interface PermissionIntent<ResourceType extends string = string, Permission extends string = string> {
+  op: "permission.check";
+  resource: { type: ResourceType; id: string };
+  permission: Permission;
+  subject: Subject;
+}
+
+type ConfigOf<D> = D extends DefSpec<infer Config> ? Config : D;
+type RelationMap<D> = ConfigOf<D> extends { relations?: (...args: any[]) => infer R } ? R : {};
+type PermissionMap<D> = ConfigOf<D> extends { permissions?: (...args: any[]) => infer P } ? P : {};
+type RelationNames<D> = keyof RelationMap<D>;
+type PermissionNames<D> = keyof PermissionMap<D>;
+type AllowedSubjects<Spec> = Spec extends RelationSpec<infer Refs> ? SubjectForTypeRef<Refs[number]> : SubjectLike;
+type SubjectForTypeRef<Ref> = Ref extends TypeRefToken<infer Type, infer Subrelation, infer Wildcard>
+  ? Wildcard extends true
+    ? WildcardSubject<Type>
+    : Subrelation extends string
+      ? SubjectSet<Type, Subrelation>
+      : SubjectObject<Type>
+  : SubjectLike;
+
 const namePattern = /^[a-z][a-z0-9_]*$/;
 const reserved = new Set(["definition", "caveat", "relation", "permission", "with", "nil"]);
 const binaryOps = {
@@ -66,6 +211,59 @@ const binaryOps = {
 type BinaryExpr = Extract<Expr, { kind: keyof typeof binaryOps }>;
 
 type DefinitionMember = Relation | Permission;
+
+export function def(): DefSpec<{}>;
+export function def<const Relations extends Record<string, RelationSpec>, const Permissions extends Record<string, ExprLike>>(config: {
+  relations?: (ctx: { t: TypeRegistry<any> }) => Relations;
+  permissions?: (ctx: { t: TypeRegistry<any>; r: ExprRegistry; p: ExprRegistry }) => Permissions;
+  doc?: string;
+}): DefSpec<{
+  relations?: (ctx: { t: TypeRegistry<any> }) => Relations;
+  permissions?: (ctx: { t: TypeRegistry<any>; r: ExprRegistry; p: ExprRegistry }) => Permissions;
+  doc?: string;
+}>;
+export function def(config: DefinitionConfig = {}): DefSpec {
+  return { __spicedbDef: true, ...config };
+}
+
+export const relation = <const Refs extends readonly TypeRefToken<any, any, any>[]>(...refs: Refs): RelationSpec<Refs> => ({
+  __spicedbRelation: true,
+  refs,
+});
+
+export const refs = <Fn extends (t: TypeRegistry<any>) => readonly TypeRefToken<any, any, any>[]>(fn: Fn): Fn => fn;
+
+export const schema = <const Spec extends Record<string, DefinitionInput<Spec>>>(spec: Spec): BuiltSchema<Spec> => {
+  const t = typeRegistry();
+  const definitions = Object.entries(spec).map(([name, input]) => {
+    const config = normalizeDefinitionConfig(input);
+    const relationEntries = Object.entries(config.relations?.({ t }) ?? {});
+    const r = exprRegistry();
+    const p = exprRegistry();
+    const permissionEntries = Object.entries(config.permissions?.({ t, r, p }) ?? {});
+
+    return {
+      kind: "definition" as const,
+      name,
+      doc: config.doc,
+      relations: relationEntries.map(([relationName, spec]) => ({
+        kind: "relation" as const,
+        name: relationName,
+        allowedTypes: spec.refs.map((ref) => ref.__spicedbTypeRef),
+      })),
+      permissions: permissionEntries.map(([permissionName, expr]) => ({
+        kind: "permission" as const,
+        name: permissionName,
+        expr: toExpr(expr),
+      })),
+    };
+  });
+
+  return {
+    definitions,
+    helpers: () => helpers(definitions) as SchemaHelpers<Spec>,
+  };
+};
 
 export const serialize = (schema: Schema, opts: SerializeOptions = {}): string => {
   const definitions = order(schema.definitions, opts, definitionId).map((definition) =>
@@ -382,7 +580,7 @@ const warnArrowRhsRelations = (
 };
 
 const warnUnusedRelations = (definition: Definition, definitionIndex: number): Diagnostic[] => {
-  const used = new Set(definition.permissions.flatMap((permission) => refs(permission.expr)));
+  const used = new Set(definition.permissions.flatMap((permission) => exprRefs(permission.expr)));
   return definition.relations.flatMap((relation, relationIndex) =>
     used.has(relation.name)
       ? []
@@ -390,11 +588,11 @@ const warnUnusedRelations = (definition: Definition, definitionIndex: number): D
   );
 };
 
-const refs = (expr: Expr): string[] => {
+const exprRefs = (expr: Expr): string[] => {
   if (expr.kind === "ref") return [expr.name];
   if (expr.kind === "arrow") return [expr.left, expr.right];
   if (expr.kind === "nil") return [];
-  return [...refs(expr.left), ...refs(expr.right)];
+  return [...exprRefs(expr.left), ...exprRefs(expr.right)];
 };
 
 const arrows = (expr: Expr): Extract<Expr, { kind: "arrow" }>[] => {
@@ -444,6 +642,119 @@ const clonePermission = (permission: Permission): Permission => ({ ...permission
 const cloneExpr = (expr: Expr): Expr => {
   if (expr.kind === "ref" || expr.kind === "arrow" || expr.kind === "nil") return { ...expr };
   return { kind: expr.kind, left: cloneExpr(expr.left), right: cloneExpr(expr.right) };
+};
+
+const normalizeDefinitionConfig = (input: DefinitionInput): DefinitionConfig => input;
+
+const typeRegistry = (): TypeRegistry<any> =>
+  new Proxy(
+    {},
+    {
+      get: (_, type) => (typeof type === "string" ? typeToken(type) : undefined),
+    },
+  ) as TypeRegistry<any>;
+
+const typeToken = (objectType: string): TypeRefToken =>
+  new Proxy(
+    { __spicedbTypeRef: { objectType } },
+    {
+      get: (target, prop) => {
+        if (prop === "all") return () => ({ __spicedbTypeRef: { objectType, wildcard: true } });
+        if (prop in target) return target[prop as keyof typeof target];
+        return typeof prop === "string" ? { __spicedbTypeRef: { objectType, subrelation: prop } } : undefined;
+      },
+    },
+  ) as TypeRefToken;
+
+const exprRegistry = (): ExprRegistry =>
+  new Proxy(
+    {},
+    {
+      get: (_, name) => (typeof name === "string" ? exprToken({ kind: "ref", name }, name) : undefined),
+    },
+  ) as ExprRegistry;
+
+const exprToken = (expr: Expr, arrowLeft?: string): ExprToken =>
+  new Proxy(
+    { __spicedbExpr: expr },
+    {
+      get: (target, prop) => {
+        if (prop === "__spicedbExpr") return target.__spicedbExpr;
+        if (prop === "or") return (...items: ExprLike[]) => exprToken(foldExpr("union", [expr, ...items.map(toExpr)]));
+        if (prop === "and") return (...items: ExprLike[]) => exprToken(foldExpr("intersection", [expr, ...items.map(toExpr)]));
+        if (prop === "sub") return (item: ExprLike) => exprToken({ kind: "exclusion", left: expr, right: toExpr(item) });
+        return arrowLeft && typeof prop === "string" ? exprToken({ kind: "arrow", left: arrowLeft, right: prop }) : undefined;
+      },
+    },
+  ) as ExprToken;
+
+const toExpr = (value: ExprLike): Expr => {
+  if (typeof value === "string") return { kind: "ref", name: value };
+  if ("__spicedbExpr" in value) return cloneExpr(value.__spicedbExpr);
+  return cloneExpr(value);
+};
+
+const foldExpr = (kind: BinaryExpr["kind"], items: Expr[]): Expr => {
+  if (items.length === 0) return { kind: "nil" };
+  return items.slice(1).reduce((left, right) => ({ kind, left, right }) as BinaryExpr, items[0]);
+};
+
+const helpers = (definitions: Definition[]): unknown => {
+  const byName = new Map(definitions.map((definition) => [definition.name, definition]));
+  return new Proxy(
+    {},
+    {
+      get: (_, type) => {
+        if (typeof type !== "string") return undefined;
+        const factory = ((id: string) => objectHandle(byName, type, id)) as ObjectFactory<any, string>;
+        factory.new = (id: string) => ({ op: "object.new", object: { type, id } });
+        factory.all = () => ({ __spicedbSubject: { type, wildcard: true }, type, wildcard: true });
+        return factory;
+      },
+    },
+  );
+};
+
+const objectHandle = (definitions: Map<string, Definition>, type: string, id: string): unknown => {
+  const definition = definitions.get(type);
+  const relations = new Set(definition?.relations.map((relation) => relation.name));
+  const permissions = new Set(definition?.permissions.map((permission) => permission.name));
+
+  return new Proxy(
+    { __spicedbSubject: { type, id }, type, id },
+    {
+      get: (target, prop) => {
+        if (prop in target) return target[prop as keyof typeof target];
+        if (typeof prop !== "string") return undefined;
+        if (relations.has(prop)) return relationHandle(type, id, prop);
+        if (permissions.has(prop)) return permissionHandle(type, id, prop);
+        return undefined;
+      },
+    },
+  );
+};
+
+const relationHandle = (type: string, id: string, relation: string): RelationHandle<string, string, SubjectLike> => {
+  const subject = { type, id, relation };
+  const add = (input: SubjectLike) => ({
+    op: "relationship.add" as const,
+    resource: { type, id },
+    relation,
+    subject: input.__spicedbSubject,
+  });
+
+  return { __spicedbSubject: subject, type, id, relation, add, new: add };
+};
+
+const permissionHandle = (type: string, id: string, permission: string): PermissionHandle<string, string> => {
+  const ask = (input: SubjectLike) => ({
+    op: "permission.check" as const,
+    resource: { type, id },
+    permission,
+    subject: input.__spicedbSubject,
+  });
+
+  return { ask, askPermission: ask };
 };
 
 const error = (message: string, path: string): Diagnostic => ({ severity: "error", message, path });
