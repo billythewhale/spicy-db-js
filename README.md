@@ -1,6 +1,16 @@
 # spicedb-schema-js
 
-Zero-runtime-dependency TypeScript helpers for building, serializing, and using SpiceDB schemas.
+Zero-runtime-dependency TypeScript helpers for building SpiceDB schemas and deriving typed runtime helper intents from them.
+
+The core idea: write the schema once, then use that same schema to produce `.zed` text and app-level relationship / permission-check objects.
+
+## Install
+
+```sh
+npm install spicedb-schema-js
+```
+
+## Define a schema
 
 ```ts
 import { def, refs, relation, schema, serialize, validate } from "spicedb-schema-js";
@@ -18,25 +28,102 @@ const authz = schema({
 
   credential: def({
     relations: ({ t }) => ({
+      provider_binding: relation(t.shop_provider),
       shared: relation(t.user.all()),
       owner: relation(t.user),
     }),
     permissions: ({ r }) => ({
-      view_data: r.shared.or(r.owner),
+      view_data: r.shared.or(r.owner.and(r.provider_binding.view)),
+      edit: r.shared.or(r.owner.and(r.provider_binding.edit)),
+      disconnect: r.owner.or(r.provider_binding.connect),
     }),
   }),
 
   shop_provider: def({
     relations: ({ t }) => ({
       view_grantee: relation(...userOrRoleAssignee(t)),
+      edit_grantee: relation(...userOrRoleAssignee(t)),
+      connect_grantee: relation(...userOrRoleAssignee(t)),
+    }),
+    permissions: ({ r }) => ({
+      view: r.view_grantee,
+      edit: r.edit_grantee,
+      connect: r.connect_grantee,
     }),
   }),
 });
+```
 
+`t` is the typed type-reference registry:
+
+```ts
+relation(t.user);          // user
+relation(t.user.all());    // user:*
+relation(t.role.assignee); // role#assignee
+```
+
+`r` is the current definition's relation/permission expression registry:
+
+```ts
+r.shared.or(r.owner.and(r.provider_binding.view)); // shared + (owner & provider_binding->view)
+r.owner.sub(r.shared);                             // owner - shared
+```
+
+## Serialize to `.zed`
+
+```ts
 const zed = serialize(authz);
-const diagnostics = validate(authz);
+```
 
+Output:
+
+```zed
+definition user {}
+
+definition role {
+	relation assignee: user
+}
+
+definition credential {
+	relation provider_binding: shop_provider
+	relation shared: user:*
+	relation owner: user
+	permission view_data = shared + (owner & provider_binding->view)
+	permission edit = shared + (owner & provider_binding->edit)
+	permission disconnect = owner + provider_binding->connect
+}
+
+definition shop_provider {
+	relation view_grantee: user | role#assignee
+	relation edit_grantee: user | role#assignee
+	relation connect_grantee: user | role#assignee
+	permission view = view_grantee
+	permission edit = edit_grantee
+	permission connect = connect_grantee
+}
+```
+
+## Validate
+
+```ts
+const diagnostics = validate(authz);
+```
+
+Diagnostics are plain objects:
+
+```ts
+type Diagnostic = {
+  severity: "error" | "warning";
+  message: string;
+  path: string;
+};
+```
+
+## Use helpers in app code
+
+```ts
 const h = authz.helpers();
+
 const user = h.user("user_123");
 const role = h.role("role_admin");
 const credential = h.credential("cred_456");
@@ -47,4 +134,38 @@ h.shop_provider("stripe").view_grantee.add(role.assignee);
 credential.view_data.ask(user);
 ```
 
-The helper calls return plain intent objects; your app binds those to Authzed/SpiceDB I/O.
+These calls do not talk to SpiceDB. They return intent objects your app can bind to whatever client it uses.
+
+```ts
+credential.owner.add(user);
+// {
+//   op: "relationship.add",
+//   resource: { type: "credential", id: "cred_456" },
+//   relation: "owner",
+//   subject: { type: "user", id: "user_123" }
+// }
+
+credential.view_data.ask(user);
+// {
+//   op: "permission.check",
+//   resource: { type: "credential", id: "cred_456" },
+//   permission: "view_data",
+//   subject: { type: "user", id: "user_123" }
+// }
+```
+
+## Compatibility API
+
+The older callback builder still exists:
+
+```ts
+import { defineSchema } from "spicedb-schema-js";
+
+const oldStyle = defineSchema((s) => {
+  s.definition("user");
+  s.definition("document", (d) => {
+    d.relation("viewer", (t) => t.type("user"));
+    d.permission("view", (e) => e.rel("viewer"));
+  });
+});
+```
