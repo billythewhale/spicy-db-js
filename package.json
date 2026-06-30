@@ -18,10 +18,11 @@
   ],
   "scripts": {
     "build": "tsc",
-    "typecheck:test": "tsc --ignoreConfig --noEmit --strict --target ES2022 --module CommonJS --skipLibCheck test/typecheck.ts",
-    "test": "npm run build && npm run typecheck:test && node --test test/*.test.js"
+    "typecheck:example": "tsc example.ts && rm -f example.js src/index.js",
+    "typecheck:test": "tsc --noEmit --strict --target ES2022 --module CommonJS --skipLibCheck test/typecheck.ts",
+    "test": "npm run build && npm run typecheck:example && npm run typecheck:test && node --test test/*.test.js"
   },
   "devDependencies": {
-    "typescript": "^6.0.3"
+    "typescript": "^5.9.3"
   }
 }

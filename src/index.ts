@@ -67,6 +67,7 @@ export interface ExprToken {
   or(...items: ExprLike[]): ExprToken;
   and(...items: ExprLike[]): ExprToken;
   sub(item: ExprLike): ExprToken;
+  [arrowTarget: string]: any;
 }
 
 export type ExprLike = ExprToken | Expr | string;
@@ -195,9 +196,11 @@ type AllowedSubjects<Spec> = Spec extends RelationSpec<infer Refs> ? SubjectForT
 type SubjectForTypeRef<Ref> = Ref extends TypeRefToken<infer Type, infer Subrelation, infer Wildcard>
   ? Wildcard extends true
     ? WildcardSubject<Type>
-    : Subrelation extends string
-      ? SubjectSet<Type, Subrelation>
-      : SubjectObject<Type>
+    : Subrelation extends undefined
+      ? SubjectObject<Type>
+      : Subrelation extends string
+        ? SubjectSet<Type, Subrelation>
+        : SubjectObject<Type>
   : SubjectLike;
 
 const namePattern = /^[a-z][a-z0-9_]*$/;
@@ -266,7 +269,7 @@ export const schema = <const Spec extends Record<string, DefinitionInput<Spec>>>
 };
 
 export const serialize = (schema: Schema, opts: SerializeOptions = {}): string => {
-  const definitions = order(schema.definitions, opts, definitionId).map((definition) =>
+  const definitions = order(schema.definitions, opts, (definition) => definitionId(definition)).map((definition) =>
     serializeDefinition(definition, opts),
   );
   return definitions.length === 0 ? "" : `${definitions.join("\n\n")}\n`;
@@ -605,7 +608,7 @@ const duplicates = (values: string[], path: string, message: string): Diagnostic
   const seen = new Set<string>();
   const duplicated = new Set<string>();
   values.forEach((value) => (seen.has(value) ? duplicated.add(value) : seen.add(value)));
-  return [...duplicated].map((value) => error(`${message}: ${value}`, path));
+  return Array.from(duplicated).map((value) => error(`${message}: ${value}`, path));
 };
 
 const order = <T>(items: T[], opts: SerializeOptions, key: (item: T) => string): T[] =>
