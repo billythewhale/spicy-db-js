@@ -587,7 +587,7 @@ const warnUnusedRelations = (definition: Definition, definitionIndex: number): D
   return definition.relations.flatMap((relation, relationIndex) =>
     used.has(relation.name)
       ? []
-      : [warning(`Unused relation ${relation.name}`, `definitions[${definitionIndex}].relations[${relationIndex}]`)],
+      : [warning(`Unused relation ${definitionId(definition)}#${relation.name}`, `definitions[${definitionIndex}].relations[${relationIndex}]`)],
   );
 };
 
