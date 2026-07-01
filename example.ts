@@ -1,7 +1,3 @@
-/// <reference lib="es2022" />
-/// <reference lib="dom" />
-/// <reference lib="dom.iterable" />
-
 import { def, refs, relation, schema, serialize, validate, type PermissionIntent, type RelationshipIntent } from "./src";
 
 const userOrRoleAssignee = refs((t) => [t.user, t.role.assignee] as const);
@@ -17,7 +13,7 @@ const shopBuiltinGrantee = refs((t) => [
 
 const delegated = (grantee: string, delegate: string) => ({ r }: { r: Record<string, any> }) => r[grantee].and(r[delegate]);
 
-const authz = schema({
+const mySchema = schema({
   user: def(),
 
   role: def({
@@ -162,14 +158,14 @@ const authz = schema({
   }),
 });
 
-const h = authz.helpers();
+const { user, role, partner_account, partner_shop_access, partner_shop_integration_domain, ...h } = mySchema.helpers();
 
-const alice = h.user("user_alice");
-const adminRole = h.role("role_admin");
-const partner = h.partner_account("partner_lfc");
-const partnerShop = h.partner_shop_access("partner_shop_anfield");
-const partnerDomain = h.partner_shop_integration_domain("partner_domain_stripe");
-const shop = h.shop("shop_anfield");
+const alice = user("user_alice");
+const adminRole = role("role_admin");
+const partner = partner_account("partner_lfc");
+const partnerShop = partner_shop_access("partner_shop_anfield");
+const partnerDomain = partner_shop_integration_domain("partner_domain_stripe");
+const someShop = h.shop("shop_anfield");
 const shopDomain = h.shop_integration_domain("domain_stripe_anfield");
 const provider = h.shop_provider("provider_stripe_anfield");
 const credential = h.credential("credential_stripe_secret");
@@ -182,22 +178,22 @@ const relationshipWrites = [
   partnerDomain.partner_shop.add(partnerShop),
   partnerDomain.connect_grantee.add(partner.member),
   partnerDomain.connect_delegate.add(adminRole.assignee),
-  shop.partner_binding.add(partnerShop),
-  shop.builtin_admin.add(adminRole.assignee),
-  shopDomain.shop.add(shop),
+  someShop.partner_binding.add(partnerShop),
+  someShop.builtin_admin.add(adminRole.assignee),
+  shopDomain.shop.add(someShop),
   shopDomain.partner_binding.add(partnerDomain),
-  shopDomain.connect_grantee.add(shop.builtin_admin),
-  provider.shop.add(shop),
+  shopDomain.connect_grantee.add(someShop.builtin_admin),
+  provider.shop.add(someShop),
   provider.domain.add(shopDomain),
   credential.owner.add(alice),
   credential.provider_binding.add(provider),
-  credential.shared.add(h.user.all()),
+  credential.shared.add(user.all()),
 ] satisfies RelationshipIntent[];
 
 const permissionChecks = [
   credential.view_data.ask(alice),
   credential.manage_connection.ask(adminRole.assignee),
-  shop.store_details_view.ask(alice),
+  someShop.store_details_view.ask(alice),
   provider.connect.ask(adminRole.assignee),
 ] satisfies PermissionIntent[];
 
@@ -210,8 +206,8 @@ const relationshipTuple = ({ resource, relation, subject: who }: RelationshipInt
 const checkTuple = ({ resource, permission, subject: who }: PermissionIntent) =>
   `check ${resource.type}:${resource.id}#${permission}@${subject(who)}`;
 
-const diagnostics = validate(authz);
-const zed = serialize(authz);
+const diagnostics = validate(mySchema);
+const zed = serialize(mySchema);
 
 console.log("--- .zed schema ---\n" + zed);
 console.log("--- relationship writes ---\n" + relationshipWrites.map(relationshipTuple).join("\n"));
