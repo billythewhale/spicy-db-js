@@ -154,6 +154,28 @@ credential.view_data.ask(user);
 // }
 ```
 
+## Testing helper
+
+`spicedb-schema-js/testing` gives you a tiny in-memory evaluator for tests. It consumes the same relationship and permission intent objects your app code uses.
+
+```ts
+import { mockAuthz } from "spicedb-schema-js/testing";
+
+const acl = mockAuthz(authz);
+const h = authz.helpers();
+
+const user = h.user("user_123");
+const role = h.role("role_admin");
+const poem = h.poem("ynwa");
+
+acl.write(role.assignee.add(user));
+acl.write(poem.viewer.add(role.assignee));
+
+acl.check(poem.view.ask(user)); // true
+```
+
+It supports direct relations, subject sets, wildcards, unions, intersections, exclusions, and arrows. It is for tests, not a SpiceDB replacement.
+
 ## Compatibility API
 
 The older callback builder still exists:

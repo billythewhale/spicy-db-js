@@ -11,6 +11,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "require": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "require": "./dist/testing.js"
     }
   },
   "files": [
@@ -18,7 +22,7 @@
   ],
   "scripts": {
     "build": "tsc",
-    "typecheck:example": "tsc example.ts && rm -f example.js src/index.js",
+    "typecheck:example": "tsc --noEmit --target ES2022 --module CommonJS --skipLibCheck example.ts",
     "typecheck:test": "tsc --noEmit --strict --target ES2022 --module CommonJS --skipLibCheck test/typecheck.ts",
     "test": "npm run build && npm run typecheck:example && npm run typecheck:test && node --test test/*.test.js"
   },
