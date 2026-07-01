@@ -50,7 +50,7 @@ export interface ValidateOptions {
 }
 
 export interface Diagnostic {
-  severity: "error" | "warning";
+  severity: "error" | "warn";
   message: string;
   path: string;
 }
@@ -89,7 +89,7 @@ export type DefSpec<Config extends DefinitionConfig<any> = DefinitionConfig<any>
 export type DefinitionInput<S extends SchemaSpec = any> = DefinitionConfig<S> | DefSpec;
 
 type AnyTypeRef = TypeRefToken<string, undefined, false> &
-  { all(): TypeRefToken<string, undefined, true> } &
+{ all(): TypeRefToken<string, undefined, true> } &
   Record<string, TypeRefToken<string, string, false>>;
 
 type IsAny<T> = 0 extends 1 & T ? true : false;
@@ -97,10 +97,10 @@ type IsAny<T> = 0 extends 1 & T ? true : false;
 export type TypeRegistry<S extends SchemaSpec> = IsAny<S> extends true
   ? Record<string, AnyTypeRef>
   : {
-      [K in keyof S & string]: TypeRefToken<K> &
-        { all(): TypeRefToken<K, undefined, true> } &
-        { [R in RelationNames<S[K]> & string]: TypeRefToken<K, R> };
-    };
+    [K in keyof S & string]: TypeRefToken<K> &
+    { all(): TypeRefToken<K, undefined, true> } &
+    { [R in RelationNames<S[K]> & string]: TypeRefToken<K, R> };
+  };
 
 export type ExprRegistry = Record<string, ExprToken>;
 
@@ -195,12 +195,12 @@ type PermissionNames<D> = keyof PermissionMap<D>;
 type AllowedSubjects<Spec> = Spec extends RelationSpec<infer Refs> ? SubjectForTypeRef<Refs[number]> : SubjectLike;
 type SubjectForTypeRef<Ref> = Ref extends TypeRefToken<infer Type, infer Subrelation, infer Wildcard>
   ? Wildcard extends true
-    ? WildcardSubject<Type>
-    : Subrelation extends undefined
-      ? SubjectObject<Type>
-      : Subrelation extends string
-        ? SubjectSet<Type, Subrelation>
-        : SubjectObject<Type>
+  ? WildcardSubject<Type>
+  : Subrelation extends undefined
+  ? SubjectObject<Type>
+  : Subrelation extends string
+  ? SubjectSet<Type, Subrelation>
+  : SubjectObject<Type>
   : SubjectLike;
 
 const namePattern = /^[a-z][a-z0-9_]*$/;
@@ -317,7 +317,7 @@ export class DefinitionBuilder {
   private relations: Relation[] = [];
   private permissions: Permission[] = [];
 
-  constructor(private readonly prefix: string | undefined, private readonly name: string) {}
+  constructor(private readonly prefix: string | undefined, private readonly name: string) { }
 
   doc(doc: string): this {
     this.pendingDoc = doc;
@@ -761,4 +761,4 @@ const permissionHandle = (type: string, id: string, permission: string): Permiss
 };
 
 const error = (message: string, path: string): Diagnostic => ({ severity: "error", message, path });
-const warning = (message: string, path: string): Diagnostic => ({ severity: "warning", message, path });
+const warning = (message: string, path: string): Diagnostic => ({ severity: "warn", message, path });

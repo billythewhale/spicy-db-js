@@ -1,7 +1,3 @@
-/// <reference lib="es2022" />
-/// <reference lib="dom" />
-/// <reference lib="dom.iterable" />
-
 import { def, refs, relation, schema, serialize, validate } from "./src";
 
 const userOrRoleAssignee = refs((t) => [t.user, t.role.assignee] as const);
