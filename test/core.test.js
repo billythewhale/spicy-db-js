@@ -1,9 +1,9 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { defineSchema, def, refs, relation, schema: makeSchema, serialize, validate } = require("../dist");
+const { defineSchema, def, refs, relation, schema, serialize, validate } = require("../dist");
 
 test("serializes definitions, relations, permissions, arrows, nil, docs", () => {
-  const schema = {
+  const ast = {
     definitions: [
       { kind: "definition", name: "poet", relations: [], permissions: [] },
       {
@@ -46,7 +46,7 @@ test("serializes definitions, relations, permissions, arrows, nil, docs", () => 
   };
 
   assert.equal(
-    serialize(schema),
+    serialize(ast),
     `definition poet {}
 
 /** Liverpool poems archive */
@@ -125,7 +125,7 @@ definition club {
 
 test("object schema emits AST and typed-helper intent objects", () => {
   const userOrRoleAssignee = refs((t) => [t.user, t.role.assignee]);
-  const authz = makeSchema({
+  const authz = schema({
     user: def(),
     role: def({
       relations: ({ t }) => ({ assignee: relation(t.user) }),
@@ -200,7 +200,7 @@ definition shop_provider {
 });
 
 test("validation reports structural errors and allows external refs as warnings", () => {
-  const schema = {
+  const ast = {
     definitions: [
       {
         kind: "definition",
@@ -218,16 +218,16 @@ test("validation reports structural errors and allows external refs as warnings"
     ],
   };
 
-  const diagnostics = validate(schema, { allowExternalRefs: true });
+  const diagnostics = validate(ast, { allowExternalRefs: true });
   assert.deepEqual(
     diagnostics.map((d) => [d.severity, d.message]),
     [
       ["error", "Duplicate relation/permission name: supporter"],
       ["error", "supporter must allow at least one type"],
       ["error", "TypeRef cannot be both wildcard and subrelation"],
-      ["warning", "External object type poet"],
+      ["warn", "External object type poet"],
       ["error", "Unknown reference ghost"],
-      ["warning", "Arrow right side supporter is a relation; prefer a permission"],
+      ["warn", "Arrow right side supporter is a relation; prefer a permission"],
     ],
   );
 });
